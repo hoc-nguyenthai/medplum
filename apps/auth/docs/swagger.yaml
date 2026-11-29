@@ -177,6 +177,122 @@ definitions:
     - profile
     - project
     type: object
+  application.MemberMFA:
+    properties:
+      enrolled:
+        description: user đã đăng ký ít nhất một yếu tố MFA
+        example: false
+        type: boolean
+      enrolledMethods:
+        description: các yếu tố MFA đã đăng ký (mảng rỗng nếu chưa có)
+        example:
+        - totp
+        items:
+          enum:
+          - totp
+          - email
+          type: string
+        type: array
+      mfaRequired:
+        description: cờ User.mfaRequired (chỉ cờ của user, không gộp với setting của
+          project)
+        example: true
+        type: boolean
+      mutable:
+        description: 'true khi scope=project: admin đặt được cờ; false (server) thì
+          POST mfa-required là 409'
+        example: true
+        type: boolean
+      scope:
+        description: phạm vi của user so với project của người gọi
+        enum:
+        - project
+        - server
+        example: project
+        type: string
+      userId:
+        description: id User của membership; nhiều membership của một user dùng chung
+          cờ này
+        example: 0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a40
+        type: string
+    required:
+    - enrolled
+    - enrolledMethods
+    - mfaRequired
+    - mutable
+    - scope
+    - userId
+    type: object
+  application.MemberMFARequiredItem:
+    properties:
+      id:
+        description: id membership
+        example: 0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a50
+        type: string
+      required:
+        description: giá trị cờ User.mfaRequired cần đặt; thiếu hoặc không phải boolean
+          là 400 cho mục đó
+        example: true
+        type: boolean
+    required:
+    - id
+    - required
+    type: object
+  application.MemberMFAResult:
+    properties:
+      enrolled:
+        description: đã đăng ký yếu tố MFA (khi ok=true)
+        example: false
+        type: boolean
+      enrolledMethods:
+        description: yếu tố MFA đã đăng ký (khi ok=true)
+        example:
+        - totp
+        items:
+          enum:
+          - totp
+          - email
+          type: string
+        type: array
+      error:
+        description: thông điệp lỗi khi ok=false
+        example: User is not scoped to this project
+        type: string
+      id:
+        description: id membership của mục
+        example: 0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a50
+        type: string
+      mfaRequired:
+        description: cờ User.mfaRequired sau thao tác (khi ok=true)
+        example: true
+        type: boolean
+      mutable:
+        description: scope==project (khi ok=true)
+        example: true
+        type: boolean
+      ok:
+        description: mục được xử lý thành công
+        example: true
+        type: boolean
+      scope:
+        description: phạm vi của user (khi ok=true)
+        enum:
+        - project
+        - server
+        example: project
+        type: string
+      status:
+        description: mã HTTP tương ứng khi ok=false
+        example: 409
+        type: integer
+      userId:
+        description: id User (khi ok=true)
+        example: 0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a40
+        type: string
+    required:
+    - id
+    - ok
+    type: object
   application.MembershipChoice:
     properties:
       id:
@@ -2490,6 +2606,50 @@ definitions:
     - login
     - token
     type: object
+  httpapi.MemberMFARequiredBody:
+    properties:
+      required:
+        description: giá trị cờ User.mfaRequired; thiếu hoặc không phải boolean là
+          400
+        example: true
+        type: boolean
+    required:
+    - required
+    type: object
+  httpapi.MemberMFAResultsResponse:
+    properties:
+      results:
+        description: kết quả từng mục theo thứ tự id xuất hiện lần đầu; mục lỗi có
+          ok=false, status, error
+        items:
+          $ref: '#/definitions/application.MemberMFAResult'
+        type: array
+    required:
+    - results
+    type: object
+  httpapi.MembersMFAQueryBody:
+    properties:
+      ids:
+        description: id membership cần đọc; 1 đến 100 phần tử, id trùng được gộp
+        example:
+        - 0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a50
+        items:
+          type: string
+        type: array
+    required:
+    - ids
+    type: object
+  httpapi.MembersMFARequiredBody:
+    properties:
+      items:
+        description: các mục {id, required}; 1 đến 100 phần tử, id trùng được gộp
+          (mục sau thắng)
+        items:
+          $ref: '#/definitions/application.MemberMFARequiredItem'
+        type: array
+    required:
+    - items
+    type: object
   httpapi.MethodBody:
     properties:
       clientId:
@@ -3709,6 +3869,102 @@ paths:
       summary: Sửa membership
       tags:
       - admin
+  /admin/projects/{projectId}/members/{membershipId}/mfa:
+    get:
+      description: Trả cờ User.mfaRequired (chỉ cờ của user, không gộp với setting
+        mfaRequired của project), phạm vi của user (project hoặc server), mutable
+        (true khi phạm vi project), enrolled và enrolledMethods, kèm userId để gom
+        nhiều membership của một user. Chỉ admin; membership ngoài project hoặc user
+        của project khác là 403 chung. User phạm vi server vẫn đọc được (scope=server,
+        mutable=false).
+      parameters:
+      - description: id project
+        in: path
+        name: projectId
+        required: true
+        type: string
+      - description: id membership
+        in: path
+        name: membershipId
+        required: true
+        type: string
+      produces:
+      - application/json
+      - application/fhir+json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/application.MemberMFA'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/fhir.OperationOutcome'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/fhir.OperationOutcome'
+      security:
+      - BearerAuth: []
+      summary: Đọc trạng thái MFA của member
+      tags:
+      - admin
+  /admin/projects/{projectId}/members/{membershipId}/mfa-required:
+    post:
+      consumes:
+      - application/json
+      description: 'Đặt User.mfaRequired theo body {required: boolean}; thiếu hoặc
+        không phải boolean là 400 (trường required). Chỉ user phạm vi project của
+        người gọi; user phạm vi server là 409 `User is not scoped to this project`
+        (đổi cờ sẽ ảnh hưởng mọi project). Cờ này vẫn HOẶC với setting mfaRequired
+        của project lúc đăng nhập. Có hiệu lực ở lần đăng nhập kế tiếp. Chỉ Bearer,
+        không giới hạn login:admin. Trả trạng thái sau khi ghi.'
+      parameters:
+      - description: id project
+        in: path
+        name: projectId
+        required: true
+        type: string
+      - description: id membership
+        in: path
+        name: membershipId
+        required: true
+        type: string
+      - description: Giá trị cờ
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/httpapi.MemberMFARequiredBody'
+      produces:
+      - application/json
+      - application/fhir+json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/application.MemberMFA'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/fhir.OperationOutcome'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/fhir.OperationOutcome'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/fhir.OperationOutcome'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/fhir.OperationOutcome'
+      security:
+      - BearerAuth: []
+      summary: Đặt cờ bắt buộc MFA của member
+      tags:
+      - admin
   /admin/projects/{projectId}/members/{membershipId}/mfa/reset:
     post:
       consumes:
@@ -3857,6 +4113,99 @@ paths:
       security:
       - BearerAuth: []
       summary: Đổi email đăng nhập của member (User/$update-email)
+      tags:
+      - admin
+  /admin/projects/{projectId}/members/mfa-required:
+    post:
+      consumes:
+      - application/json
+      description: 'Body {items: [{id, required}]}, 1 đến 100 mục (rỗng, quá 100,
+        mục không phải object hoặc id không phải UUID là 400); id trùng được gộp (mục
+        sau thắng). Mỗi mục đi qua cùng kiểm tra như route đơn: `required` không phải
+        boolean là 400 của mục, user phạm vi server là 409, membership ngoài project
+        là 403; mục lỗi có ok=false, status, error và không hủy cả lô. Chỉ Bearer,
+        không giới hạn login:admin.'
+      parameters:
+      - description: id project
+        in: path
+        name: projectId
+        required: true
+        type: string
+      - description: Các mục cần đặt
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/httpapi.MembersMFARequiredBody'
+      produces:
+      - application/json
+      - application/fhir+json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httpapi.MemberMFAResultsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/fhir.OperationOutcome'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/fhir.OperationOutcome'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/fhir.OperationOutcome'
+      security:
+      - BearerAuth: []
+      summary: Đặt cờ bắt buộc MFA cho nhiều member (theo lô)
+      tags:
+      - admin
+  /admin/projects/{projectId}/members/mfa/query:
+    post:
+      consumes:
+      - application/json
+      description: 'Body {ids: [membershipId]}, 1 đến 100 id (rỗng, quá 100 hoặc id
+        không phải UUID là 400); id trùng được gộp. Trả results từng mục: ok=true
+        kèm userId, mfaRequired, scope, mutable, enrolled, enrolledMethods; ok=false
+        kèm status và error (membership ngoài project là 403) và không hủy cả lô.
+        Chỉ Bearer, không giới hạn login:admin.'
+      parameters:
+      - description: id project
+        in: path
+        name: projectId
+        required: true
+        type: string
+      - description: Danh sách id membership
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/httpapi.MembersMFAQueryBody'
+      produces:
+      - application/json
+      - application/fhir+json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httpapi.MemberMFAResultsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/fhir.OperationOutcome'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/fhir.OperationOutcome'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/fhir.OperationOutcome'
+      security:
+      - BearerAuth: []
+      summary: Đọc trạng thái MFA của nhiều member (theo lô)
       tags:
       - admin
   /admin/projects/{projectId}/secrets:

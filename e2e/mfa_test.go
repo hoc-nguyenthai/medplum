@@ -112,3 +112,61 @@ func (s *stack) bearerJSON(token, path string, v any) resp {
 	b, _ := json.Marshal(v)
 	return do(s.t, "POST", s.auth+path, token, "application/json", bytes.NewReader(b))
 }
+
+// Admin đặt cờ User.mfaRequired của member (phạm vi project) qua API thật: đăng nhập sau đó bị buộc đăng ký MFA, tắt cờ thì đăng nhập thường;
+// user phạm vi server không đặt được (409).
+func TestAdminMemberMFARequiredAffectsLogin(t *testing.T) {
+	s := newStackCustom(t, false, map[string]string{"AUTH_ADMIN_ENABLED": "true"}, nil)
+	admin := s.signIn("a@example.org", s.clientA)["access_token"].(string)
+	base := "/admin/projects/" + s.projectA
+	const pw = "mat-khau-moi-12345"
+	invite := func(email, scope string) string {
+		r := s.bearerJSON(admin, base+"/invite", map[string]any{"resourceType": "Practitioner", "firstName": "Lan", "lastName": "Tran", "email": email, "password": pw, "sendEmail": false, "scope": scope})
+		if r.status != 200 {
+			t.Fatalf("invite %s: %d %s", email, r.status, r.body)
+		}
+		return r.json(t)["id"].(string)
+	}
+	login := func(email string) resp {
+		return s.postJSON("/auth/login", map[string]any{"email": email, "password": pw, "projectId": s.projectA, "clientId": s.clientA, "codeChallenge": challengeS256(), "codeChallengeMethod": "S256"})
+	}
+	mid := invite("proj@corp.example.org", "project")
+	if l := login("proj@corp.example.org"); l.status != 200 || l.json(t)["code"] == nil {
+		t.Fatalf("trước khi bật: %d %s", l.status, l.body)
+	}
+	if r := s.bearerJSON(admin, base+"/members/"+mid+"/mfa-required", map[string]any{"required": true}); r.status != 200 || r.json(t)["mfaRequired"] != true || r.json(t)["scope"] != "project" {
+		t.Fatalf("bật: %d %s", r.status, r.body)
+	}
+	if l := login("proj@corp.example.org"); l.status != 200 || l.json(t)["mfaEnrollRequired"] != true || l.json(t)["code"] != nil {
+		t.Fatalf("sau khi bật phải buộc đăng ký MFA: %d %s", l.status, l.body)
+	}
+	if g := do(t, "GET", s.auth+base+"/members/"+mid+"/mfa", admin, "", nil); g.status != 200 || g.json(t)["mfaRequired"] != true || g.json(t)["mutable"] != true {
+		t.Errorf("get: %d %s", g.status, g.body)
+	}
+	if r := s.bearerJSON(admin, base+"/members/"+mid+"/mfa-required", map[string]any{"required": false}); r.status != 200 || r.json(t)["mfaRequired"] != false {
+		t.Fatalf("tắt: %d %s", r.status, r.body)
+	}
+	if l := login("proj@corp.example.org"); l.status != 200 || l.json(t)["code"] == nil || l.json(t)["mfaEnrollRequired"] != nil {
+		t.Fatalf("sau khi tắt phải đăng nhập thường: %d %s", l.status, l.body)
+	}
+	// phạm vi server: đọc được nhưng không đặt được
+	smid := invite("srv@corp.example.org", "server")
+	if g := do(t, "GET", s.auth+base+"/members/"+smid+"/mfa", admin, "", nil); g.status != 200 || g.json(t)["scope"] != "server" || g.json(t)["mutable"] != false {
+		t.Errorf("get server: %d %s", g.status, g.body)
+	}
+	if r := s.bearerJSON(admin, base+"/members/"+smid+"/mfa-required", map[string]any{"required": true}); r.status != 409 {
+		t.Errorf("server-scope: %d %s", r.status, r.body)
+	}
+	// lô
+	r := s.bearerJSON(admin, base+"/members/mfa-required", map[string]any{"items": []map[string]any{{"id": mid, "required": true}, {"id": smid, "required": true}}})
+	res, _ := r.json(t)["results"].([]any)
+	if r.status != 200 || len(res) != 2 || res[0].(map[string]any)["ok"] != true || res[1].(map[string]any)["status"] != float64(409) {
+		t.Fatalf("lô: %d %s", r.status, r.body)
+	}
+	if l := login("proj@corp.example.org"); l.json(t)["mfaEnrollRequired"] != true {
+		t.Errorf("sau lô: %d %s", l.status, l.body)
+	}
+	if l := login("srv@corp.example.org"); l.json(t)["code"] == nil {
+		t.Errorf("user server-scope không được bị buộc MFA: %d %s", l.status, l.body)
+	}
+}

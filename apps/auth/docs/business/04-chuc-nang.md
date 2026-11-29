@@ -289,6 +289,11 @@ Lỗi cấp: `Pre-authorization requires onBehalfOfMembership`, `Invalid scope` 
 | `DELETE .../members/{mid}` | Xóa | User thuộc project hết membership thì bị xóa theo |
 | `POST .../members/{mid}/resetpassword` | Gửi thư đặt lại | Chỉ user thuộc project; thiếu email/chưa cấu hình thư `400`, gửi lỗi `500` |
 | `POST .../members/{mid}/mfa/reset` | Gỡ yếu tố MFA (`method`: `totp` mặc định / `email`) | Gỡ TOTP thì đổi secret |
+| `GET .../members/{mid}/mfa` | Đọc trạng thái MFA: `userId`, `mfaRequired` (cờ User, không gộp setting project), `scope` (`project`/`server`), `mutable`, `enrolled`, `enrolledMethods` | User phạm vi server vẫn đọc được; user project khác `403` chung |
+| `POST .../members/{mid}/mfa-required` | Đặt `User.mfaRequired` (`required`: boolean) | User phạm vi server ⇒ `409` `User is not scoped to this project`; `required` sai ⇒ `400`; cần MFA đã cấu hình; ghi log kiểm toán |
+| `POST .../members/mfa/query`, `POST .../members/mfa-required` | Bản theo lô (tối đa 100 id/mục; rỗng hoặc quá 100 ⇒ `400`; id trùng gộp) | Kết quả từng mục `{id, ok, status?, error?}`, mục lỗi không hủy lô; chỉ `bearer`, không có hạn mức `login:admin` |
+
+**Cờ MFA theo user:** `User.mfaRequired` là cờ của User (không theo membership/project); lúc đăng nhập `IsMFARequired` = setting `mfaRequired` của project HOẶC cờ này, các route trên **không đổi** quy tắc đó. Có hiệu lực ở lần đăng nhập kế tiếp.
 
 **Bảo vệ khác nhau theo đường gọi** (theo mã `lastAdminGuard` và test): `/admin` chặn (`400`) **xóa chủ project** (`Cannot delete the owner of the project`) và **bỏ quyền admin, tắt hoặc xóa admin hoạt động cuối cùng** (`Cannot remove the last administrator of the project`); `/admin` **không** chặn tự hạ quyền hay tự xóa mình miễn còn admin hoạt động khác. SCIM chặn thêm: tắt chủ project, và chính người gọi (tắt hoặc xóa). Token của member bị xóa bị từ chối ngay. **Luật:** BR-59..BR-62.
 

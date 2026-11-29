@@ -37,6 +37,11 @@ func registerAdmin(e *echo.Echo, dep Deps) {
 	g.POST("/:projectId/members/:membershipId/resetpassword", h.adminResetPassword, append([]echo.MiddlewareFunc{bearer}, slow...)...)
 	g.POST("/:projectId/members/:membershipId/update-email", h.adminUpdateEmail, append([]echo.MiddlewareFunc{bearer}, slow...)...)
 	g.POST("/:projectId/members/:membershipId/mfa/reset", h.adminResetMFA, append([]echo.MiddlewareFunc{bearer}, slow...)...)
+	// MFA bắt buộc theo user: chỉ bearer (không slow) vì portal gọi theo lô, kho login:admin chỉ 1 req/s.
+	g.GET("/:projectId/members/:membershipId/mfa", h.adminGetMemberMFA, bearer)
+	g.POST("/:projectId/members/:membershipId/mfa-required", h.adminSetMemberMFARequired, bearer)
+	g.POST("/:projectId/members/mfa/query", h.adminQueryMembersMFA, bearer)
+	g.POST("/:projectId/members/mfa-required", h.adminSetMembersMFARequired, bearer)
 }
 
 // AdminProjectResponse là body của GET /admin/projects/{projectId}.

@@ -14,9 +14,13 @@ Quản trị project qua HTTP (tắt mặc định, AUTH_ADMIN_ENABLED): project
 | [`POST /admin/projects/{projectId}/client/{clientId}/rotate-secret`](#post-admin-projects-projectid-client-clientid-rotate-secret) | Xoay secret của client (ClientApplication/$rotate-secret) |
 | [`POST /admin/projects/{projectId}/client/{clientId}/smart-launch`](#post-admin-projects-projectid-client-clientid-smart-launch) | Tạo launch SMART cho client (ClientApplication/$smart-launch) |
 | [`POST /admin/projects/{projectId}/invite`](#post-admin-projects-projectid-invite) | Mời user vào project |
+| [`POST /admin/projects/{projectId}/members/mfa-required`](#post-admin-projects-projectid-members-mfa-required) | Đặt cờ bắt buộc MFA cho nhiều member (theo lô) |
+| [`POST /admin/projects/{projectId}/members/mfa/query`](#post-admin-projects-projectid-members-mfa-query) | Đọc trạng thái MFA của nhiều member (theo lô) |
 | [`GET /admin/projects/{projectId}/members/{membershipId}`](#get-admin-projects-projectid-members-membershipid) | Đọc một membership của project |
 | [`POST /admin/projects/{projectId}/members/{membershipId}`](#post-admin-projects-projectid-members-membershipid) | Sửa membership |
 | [`DELETE /admin/projects/{projectId}/members/{membershipId}`](#delete-admin-projects-projectid-members-membershipid) | Xóa membership |
+| [`GET /admin/projects/{projectId}/members/{membershipId}/mfa`](#get-admin-projects-projectid-members-membershipid-mfa) | Đọc trạng thái MFA của member |
+| [`POST /admin/projects/{projectId}/members/{membershipId}/mfa-required`](#post-admin-projects-projectid-members-membershipid-mfa-required) | Đặt cờ bắt buộc MFA của member |
 | [`POST /admin/projects/{projectId}/members/{membershipId}/mfa/reset`](#post-admin-projects-projectid-members-membershipid-mfa-reset) | Gỡ một yếu tố MFA của member |
 | [`POST /admin/projects/{projectId}/members/{membershipId}/resetpassword`](#post-admin-projects-projectid-members-membershipid-resetpassword) | Gửi thư đặt lại mật khẩu cho một member |
 | [`POST /admin/projects/{projectId}/members/{membershipId}/update-email`](#post-admin-projects-projectid-members-membershipid-update-email) | Đổi email đăng nhập của member (User/$update-email) |
@@ -566,6 +570,211 @@ Schema: `fhir.OperationOutcome` (cấu trúc dùng chung, xem [common.md mục 3
 
 ---
 
+<a id="post-admin-projects-projectid-members-mfa-required"></a>
+## `POST /admin/projects/{projectId}/members/mfa-required`
+
+**Đặt cờ bắt buộc MFA cho nhiều member (theo lô)**
+
+Body {items: [{id, required}]}, 1 đến 100 mục (rỗng, quá 100, mục không phải object hoặc id không phải UUID là 400); id trùng được gộp (mục sau thắng). Mỗi mục đi qua cùng kiểm tra như route đơn: `required` không phải boolean là 400 của mục, user phạm vi server là 409, membership ngoài project là 403; mục lỗi có ok=false, status, error và không hủy cả lô. Chỉ Bearer, không giới hạn login:admin.
+
+Các trường hợp phản hồi: [../cases/admin.md#post-admin-projects-projectid-members-mfa-required](../cases/admin.md#post-admin-projects-projectid-members-mfa-required)
+
+| Thuộc tính | Giá trị |
+|---|---|
+| Xác thực | bắt buộc: header `Authorization: Bearer <access_token>` (BearerAuth) |
+| Content-Type yêu cầu | `application/json` |
+| Content-Type phản hồi | `application/json`, `application/fhir+json` |
+
+**Header yêu cầu**
+
+| Header | Bắt buộc | Mô tả |
+|---|---|---|
+| `Authorization` | có | `Bearer <access_token>` |
+| `Content-Type` | có | `application/json` |
+| `Accept` | không | nên khớp Content-Type phản hồi |
+
+**Tham số**
+
+| Tên | Vị trí | Kiểu | Bắt buộc | Mô tả |
+|---|---|---|---|---|
+| `projectId` | đường dẫn | string | có | id project |
+
+**Body yêu cầu** (Các mục cần đặt)
+
+Schema: `httpapi.MembersMFARequiredBody`
+
+| Trường | Kiểu | Bắt buộc | Ràng buộc | Mô tả | Ví dụ |
+|---|---|---|---|---|---|
+| `items` | mảng `application.MemberMFARequiredItem` | có |  | các mục {id, required}; 1 đến 100 phần tử, id trùng được gộp (mục sau thắng) |  |
+| `items[].id` | string | có |  | id membership | `"0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a50"` |
+| `items[].required` | boolean | có |  | giá trị cờ User.mfaRequired cần đặt; thiếu hoặc không phải boolean là 400 cho mục đó | `true` |
+
+```json
+{
+  "items": [
+    {
+      "id": "0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a50",
+      "required": true
+    }
+  ]
+}
+```
+
+**Phản hồi**
+
+**`200`** OK
+
+Schema: `httpapi.MemberMFAResultsResponse`
+
+| Trường | Kiểu | Bắt buộc | Ràng buộc | Mô tả | Ví dụ |
+|---|---|---|---|---|---|
+| `results` | mảng `application.MemberMFAResult` | có |  | kết quả từng mục theo thứ tự id xuất hiện lần đầu; mục lỗi có ok=false, status, error |  |
+| `results[].id` | string | có |  | id membership của mục | `"0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a50"` |
+| `results[].ok` | boolean | có |  | mục được xử lý thành công | `true` |
+| `results[].enrolled` | boolean | không |  | đã đăng ký yếu tố MFA (khi ok=true) | `false` |
+| `results[].enrolledMethods` | mảng string | không | mỗi phần tử một trong: `totp`, `email` | yếu tố MFA đã đăng ký (khi ok=true) | `["totp"]` |
+| `results[].error` | string | không |  | thông điệp lỗi khi ok=false | `"User is not scoped to this project"` |
+| `results[].mfaRequired` | boolean | không |  | cờ User.mfaRequired sau thao tác (khi ok=true) | `true` |
+| `results[].mutable` | boolean | không |  | scope==project (khi ok=true) | `true` |
+| `results[].scope` | string | không | một trong: `project`, `server` | phạm vi của user (khi ok=true) | `"project"` |
+| `results[].status` | integer | không |  | mã HTTP tương ứng khi ok=false | `409` |
+| `results[].userId` | string | không |  | id User (khi ok=true) | `"0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a40"` |
+
+```json
+{
+  "results": [
+    {
+      "enrolled": false,
+      "enrolledMethods": [
+        "totp"
+      ],
+      "error": "User is not scoped to this project",
+      "id": "0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a50",
+      "mfaRequired": true,
+      "mutable": true,
+      "ok": true,
+      "scope": "project",
+      "status": 409,
+      "userId": "0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a40"
+    }
+  ]
+}
+```
+
+**`400`** Bad Request
+
+Schema: `fhir.OperationOutcome` (cấu trúc dùng chung, xem [common.md mục 3](../common.md#3-operationoutcome)).
+
+**`401`** Unauthorized
+
+Schema: `fhir.OperationOutcome` (cấu trúc dùng chung, xem [common.md mục 3](../common.md#3-operationoutcome)).
+
+**`403`** Forbidden
+
+Schema: `fhir.OperationOutcome` (cấu trúc dùng chung, xem [common.md mục 3](../common.md#3-operationoutcome)).
+
+---
+
+<a id="post-admin-projects-projectid-members-mfa-query"></a>
+## `POST /admin/projects/{projectId}/members/mfa/query`
+
+**Đọc trạng thái MFA của nhiều member (theo lô)**
+
+Body {ids: [membershipId]}, 1 đến 100 id (rỗng, quá 100 hoặc id không phải UUID là 400); id trùng được gộp. Trả results từng mục: ok=true kèm userId, mfaRequired, scope, mutable, enrolled, enrolledMethods; ok=false kèm status và error (membership ngoài project là 403) và không hủy cả lô. Chỉ Bearer, không giới hạn login:admin.
+
+Các trường hợp phản hồi: [../cases/admin.md#post-admin-projects-projectid-members-mfa-query](../cases/admin.md#post-admin-projects-projectid-members-mfa-query)
+
+| Thuộc tính | Giá trị |
+|---|---|
+| Xác thực | bắt buộc: header `Authorization: Bearer <access_token>` (BearerAuth) |
+| Content-Type yêu cầu | `application/json` |
+| Content-Type phản hồi | `application/json`, `application/fhir+json` |
+
+**Header yêu cầu**
+
+| Header | Bắt buộc | Mô tả |
+|---|---|---|
+| `Authorization` | có | `Bearer <access_token>` |
+| `Content-Type` | có | `application/json` |
+| `Accept` | không | nên khớp Content-Type phản hồi |
+
+**Tham số**
+
+| Tên | Vị trí | Kiểu | Bắt buộc | Mô tả |
+|---|---|---|---|---|
+| `projectId` | đường dẫn | string | có | id project |
+
+**Body yêu cầu** (Danh sách id membership)
+
+Schema: `httpapi.MembersMFAQueryBody`
+
+| Trường | Kiểu | Bắt buộc | Ràng buộc | Mô tả | Ví dụ |
+|---|---|---|---|---|---|
+| `ids` | mảng string | có |  | id membership cần đọc; 1 đến 100 phần tử, id trùng được gộp | `["0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a50"]` |
+
+```json
+{
+  "ids": [
+    "0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a50"
+  ]
+}
+```
+
+**Phản hồi**
+
+**`200`** OK
+
+Schema: `httpapi.MemberMFAResultsResponse`
+
+| Trường | Kiểu | Bắt buộc | Ràng buộc | Mô tả | Ví dụ |
+|---|---|---|---|---|---|
+| `results` | mảng `application.MemberMFAResult` | có |  | kết quả từng mục theo thứ tự id xuất hiện lần đầu; mục lỗi có ok=false, status, error |  |
+| `results[].id` | string | có |  | id membership của mục | `"0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a50"` |
+| `results[].ok` | boolean | có |  | mục được xử lý thành công | `true` |
+| `results[].enrolled` | boolean | không |  | đã đăng ký yếu tố MFA (khi ok=true) | `false` |
+| `results[].enrolledMethods` | mảng string | không | mỗi phần tử một trong: `totp`, `email` | yếu tố MFA đã đăng ký (khi ok=true) | `["totp"]` |
+| `results[].error` | string | không |  | thông điệp lỗi khi ok=false | `"User is not scoped to this project"` |
+| `results[].mfaRequired` | boolean | không |  | cờ User.mfaRequired sau thao tác (khi ok=true) | `true` |
+| `results[].mutable` | boolean | không |  | scope==project (khi ok=true) | `true` |
+| `results[].scope` | string | không | một trong: `project`, `server` | phạm vi của user (khi ok=true) | `"project"` |
+| `results[].status` | integer | không |  | mã HTTP tương ứng khi ok=false | `409` |
+| `results[].userId` | string | không |  | id User (khi ok=true) | `"0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a40"` |
+
+```json
+{
+  "results": [
+    {
+      "enrolled": false,
+      "enrolledMethods": [
+        "totp"
+      ],
+      "error": "User is not scoped to this project",
+      "id": "0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a50",
+      "mfaRequired": true,
+      "mutable": true,
+      "ok": true,
+      "scope": "project",
+      "status": 409,
+      "userId": "0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a40"
+    }
+  ]
+}
+```
+
+**`400`** Bad Request
+
+Schema: `fhir.OperationOutcome` (cấu trúc dùng chung, xem [common.md mục 3](../common.md#3-operationoutcome)).
+
+**`401`** Unauthorized
+
+Schema: `fhir.OperationOutcome` (cấu trúc dùng chung, xem [common.md mục 3](../common.md#3-operationoutcome)).
+
+**`403`** Forbidden
+
+Schema: `fhir.OperationOutcome` (cấu trúc dùng chung, xem [common.md mục 3](../common.md#3-operationoutcome)).
+
+---
+
 <a id="get-admin-projects-projectid-members-membershipid"></a>
 ## `GET /admin/projects/{projectId}/members/{membershipId}`
 
@@ -797,6 +1006,163 @@ Schema: `fhir.OperationOutcome` (cấu trúc dùng chung, xem [common.md mục 3
 Schema: `fhir.OperationOutcome` (cấu trúc dùng chung, xem [common.md mục 3](../common.md#3-operationoutcome)).
 
 **`403`** Forbidden
+
+Schema: `fhir.OperationOutcome` (cấu trúc dùng chung, xem [common.md mục 3](../common.md#3-operationoutcome)).
+
+---
+
+<a id="get-admin-projects-projectid-members-membershipid-mfa"></a>
+## `GET /admin/projects/{projectId}/members/{membershipId}/mfa`
+
+**Đọc trạng thái MFA của member**
+
+Trả cờ User.mfaRequired (chỉ cờ của user, không gộp với setting mfaRequired của project), phạm vi của user (project hoặc server), mutable (true khi phạm vi project), enrolled và enrolledMethods, kèm userId để gom nhiều membership của một user. Chỉ admin; membership ngoài project hoặc user của project khác là 403 chung. User phạm vi server vẫn đọc được (scope=server, mutable=false).
+
+Các trường hợp phản hồi: [../cases/admin.md#get-admin-projects-projectid-members-membershipid-mfa](../cases/admin.md#get-admin-projects-projectid-members-membershipid-mfa)
+
+| Thuộc tính | Giá trị |
+|---|---|
+| Xác thực | bắt buộc: header `Authorization: Bearer <access_token>` (BearerAuth) |
+| Content-Type yêu cầu | không có body |
+| Content-Type phản hồi | `application/json`, `application/fhir+json` |
+
+**Header yêu cầu**
+
+| Header | Bắt buộc | Mô tả |
+|---|---|---|
+| `Authorization` | có | `Bearer <access_token>` |
+| `Accept` | không | nên khớp Content-Type phản hồi |
+
+**Tham số**
+
+| Tên | Vị trí | Kiểu | Bắt buộc | Mô tả |
+|---|---|---|---|---|
+| `projectId` | đường dẫn | string | có | id project |
+| `membershipId` | đường dẫn | string | có | id membership |
+
+**Phản hồi**
+
+**`200`** OK
+
+Schema: `application.MemberMFA`
+
+| Trường | Kiểu | Bắt buộc | Ràng buộc | Mô tả | Ví dụ |
+|---|---|---|---|---|---|
+| `enrolled` | boolean | có |  | user đã đăng ký ít nhất một yếu tố MFA | `false` |
+| `enrolledMethods` | mảng string | có | mỗi phần tử một trong: `totp`, `email` | các yếu tố MFA đã đăng ký (mảng rỗng nếu chưa có) | `["totp"]` |
+| `mfaRequired` | boolean | có |  | cờ User.mfaRequired (chỉ cờ của user, không gộp với setting của project) | `true` |
+| `mutable` | boolean | có |  | true khi scope=project: admin đặt được cờ; false (server) thì POST mfa-required là 409 | `true` |
+| `scope` | string | có | một trong: `project`, `server` | phạm vi của user so với project của người gọi | `"project"` |
+| `userId` | string | có |  | id User của membership; nhiều membership của một user dùng chung cờ này | `"0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a40"` |
+
+```json
+{
+  "enrolled": false,
+  "enrolledMethods": [
+    "totp"
+  ],
+  "mfaRequired": true,
+  "mutable": true,
+  "scope": "project",
+  "userId": "0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a40"
+}
+```
+
+**`401`** Unauthorized
+
+Schema: `fhir.OperationOutcome` (cấu trúc dùng chung, xem [common.md mục 3](../common.md#3-operationoutcome)).
+
+**`403`** Forbidden
+
+Schema: `fhir.OperationOutcome` (cấu trúc dùng chung, xem [common.md mục 3](../common.md#3-operationoutcome)).
+
+---
+
+<a id="post-admin-projects-projectid-members-membershipid-mfa-required"></a>
+## `POST /admin/projects/{projectId}/members/{membershipId}/mfa-required`
+
+**Đặt cờ bắt buộc MFA của member**
+
+Đặt User.mfaRequired theo body {required: boolean}; thiếu hoặc không phải boolean là 400 (trường required). Chỉ user phạm vi project của người gọi; user phạm vi server là 409 `User is not scoped to this project` (đổi cờ sẽ ảnh hưởng mọi project). Cờ này vẫn HOẶC với setting mfaRequired của project lúc đăng nhập. Có hiệu lực ở lần đăng nhập kế tiếp. Chỉ Bearer, không giới hạn login:admin. Trả trạng thái sau khi ghi.
+
+Các trường hợp phản hồi: [../cases/admin.md#post-admin-projects-projectid-members-membershipid-mfa-required](../cases/admin.md#post-admin-projects-projectid-members-membershipid-mfa-required)
+
+| Thuộc tính | Giá trị |
+|---|---|
+| Xác thực | bắt buộc: header `Authorization: Bearer <access_token>` (BearerAuth) |
+| Content-Type yêu cầu | `application/json` |
+| Content-Type phản hồi | `application/json`, `application/fhir+json` |
+
+**Header yêu cầu**
+
+| Header | Bắt buộc | Mô tả |
+|---|---|---|
+| `Authorization` | có | `Bearer <access_token>` |
+| `Content-Type` | có | `application/json` |
+| `Accept` | không | nên khớp Content-Type phản hồi |
+
+**Tham số**
+
+| Tên | Vị trí | Kiểu | Bắt buộc | Mô tả |
+|---|---|---|---|---|
+| `projectId` | đường dẫn | string | có | id project |
+| `membershipId` | đường dẫn | string | có | id membership |
+
+**Body yêu cầu** (Giá trị cờ)
+
+Schema: `httpapi.MemberMFARequiredBody`
+
+| Trường | Kiểu | Bắt buộc | Ràng buộc | Mô tả | Ví dụ |
+|---|---|---|---|---|---|
+| `required` | boolean | có |  | giá trị cờ User.mfaRequired; thiếu hoặc không phải boolean là 400 | `true` |
+
+```json
+{
+  "required": true
+}
+```
+
+**Phản hồi**
+
+**`200`** OK
+
+Schema: `application.MemberMFA`
+
+| Trường | Kiểu | Bắt buộc | Ràng buộc | Mô tả | Ví dụ |
+|---|---|---|---|---|---|
+| `enrolled` | boolean | có |  | user đã đăng ký ít nhất một yếu tố MFA | `false` |
+| `enrolledMethods` | mảng string | có | mỗi phần tử một trong: `totp`, `email` | các yếu tố MFA đã đăng ký (mảng rỗng nếu chưa có) | `["totp"]` |
+| `mfaRequired` | boolean | có |  | cờ User.mfaRequired (chỉ cờ của user, không gộp với setting của project) | `true` |
+| `mutable` | boolean | có |  | true khi scope=project: admin đặt được cờ; false (server) thì POST mfa-required là 409 | `true` |
+| `scope` | string | có | một trong: `project`, `server` | phạm vi của user so với project của người gọi | `"project"` |
+| `userId` | string | có |  | id User của membership; nhiều membership của một user dùng chung cờ này | `"0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a40"` |
+
+```json
+{
+  "enrolled": false,
+  "enrolledMethods": [
+    "totp"
+  ],
+  "mfaRequired": true,
+  "mutable": true,
+  "scope": "project",
+  "userId": "0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a40"
+}
+```
+
+**`400`** Bad Request
+
+Schema: `fhir.OperationOutcome` (cấu trúc dùng chung, xem [common.md mục 3](../common.md#3-operationoutcome)).
+
+**`401`** Unauthorized
+
+Schema: `fhir.OperationOutcome` (cấu trúc dùng chung, xem [common.md mục 3](../common.md#3-operationoutcome)).
+
+**`403`** Forbidden
+
+Schema: `fhir.OperationOutcome` (cấu trúc dùng chung, xem [common.md mục 3](../common.md#3-operationoutcome)).
+
+**`409`** Conflict
 
 Schema: `fhir.OperationOutcome` (cấu trúc dùng chung, xem [common.md mục 3](../common.md#3-operationoutcome)).
 

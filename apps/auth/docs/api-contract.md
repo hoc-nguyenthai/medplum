@@ -94,7 +94,7 @@ Mỗi nhóm là một `tag` của swagger. Cột "Yêu cầu" cho tên schema c�
 
 <!-- BEGIN GENERATED ROUTES (từ swagger.json; chạy UPDATE_DOCS=1 go test để sinh lại, đừng sửa tay) -->
 
-### Nhóm `admin` (19 route)
+### Nhóm `admin` (23 route)
 
 | Route | Mô tả | Xác thực | Yêu cầu | Phản hồi thành công | Mã lỗi |
 |---|---|---|---|---|---|
@@ -104,9 +104,13 @@ Mỗi nhóm là một `tag` của swagger. Cột "Yêu cầu" cho tên schema c�
 | `POST /admin/projects/{projectId}/client/{clientId}/rotate-secret` | Xoay secret của client (ClientApplication/$rotate-secret) | Bearer | body `httpapi.RotateSecretBody` | 200 `httpapi.RotateSecretResponse` | 400, 401, 403, 429 |
 | `POST /admin/projects/{projectId}/client/{clientId}/smart-launch` | Tạo launch SMART cho client (ClientApplication/$smart-launch) | Bearer | body `httpapi.SmartLaunchBody` | 201 `httpapi.SmartLaunchResponse` | 400, 401, 403, 429 |
 | `POST /admin/projects/{projectId}/invite` | Mời user vào project | Bearer | body `httpapi.InviteBody` | 200 `fhir.ProjectMembership` | 400, 401, 403, 409, 429 |
+| `POST /admin/projects/{projectId}/members/mfa-required` | Đặt cờ bắt buộc MFA cho nhiều member (theo lô) | Bearer | body `httpapi.MembersMFARequiredBody` | 200 `httpapi.MemberMFAResultsResponse` | 400, 401, 403 |
+| `POST /admin/projects/{projectId}/members/mfa/query` | Đọc trạng thái MFA của nhiều member (theo lô) | Bearer | body `httpapi.MembersMFAQueryBody` | 200 `httpapi.MemberMFAResultsResponse` | 400, 401, 403 |
 | `GET /admin/projects/{projectId}/members/{membershipId}` | Đọc một membership của project | Bearer | - | 200 `fhir.ProjectMembership` | 401, 403 |
 | `POST /admin/projects/{projectId}/members/{membershipId}` | Sửa membership | Bearer | body `fhir.ProjectMembership` | 200 `fhir.ProjectMembership` | 400, 401, 403, 409 |
 | `DELETE /admin/projects/{projectId}/members/{membershipId}` | Xóa membership | Bearer | - | 200 `fhir.OperationOutcome` | 400, 401, 403 |
+| `GET /admin/projects/{projectId}/members/{membershipId}/mfa` | Đọc trạng thái MFA của member | Bearer | - | 200 `application.MemberMFA` | 401, 403 |
+| `POST /admin/projects/{projectId}/members/{membershipId}/mfa-required` | Đặt cờ bắt buộc MFA của member | Bearer | body `httpapi.MemberMFARequiredBody` | 200 `application.MemberMFA` | 400, 401, 403, 409 |
 | `POST /admin/projects/{projectId}/members/{membershipId}/mfa/reset` | Gỡ một yếu tố MFA của member | Bearer | body `httpapi.MFAResetBody` | 200 `fhir.OperationOutcome` | 400, 401, 403, 429 |
 | `POST /admin/projects/{projectId}/members/{membershipId}/resetpassword` | Gửi thư đặt lại mật khẩu cho một member | Bearer | - | 200 `fhir.OperationOutcome` | 400, 401, 403, 429 |
 | `POST /admin/projects/{projectId}/members/{membershipId}/update-email` | Đổi email đăng nhập của member (User/$update-email) | Bearer | body `httpapi.UpdateEmailBody` | 200 `fhir.OperationOutcome` | 400, 401, 403, 429 |

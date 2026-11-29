@@ -15,6 +15,7 @@ Nhóm `/admin/projects/*` (12 route, thêm xoay secret client) cho **admin của
 | Bearer hợp lệ, `admin=true`, `:projectId` **khác** project của người gọi (kể cả project có thật) | `403` `Forbidden` |
 | Membership trong `:membershipId` không tồn tại **hoặc** thuộc project khác | `403` `Forbidden` (**403 chung**, không cho dò id) |
 | Admin muốn đụng tới user ở phạm vi server hoặc project khác (resetpassword, mfa/reset) | `403` `Forbidden` |
+| Cờ MFA (`GET .../mfa`, `POST .../mfa-required`, lô): user ở phạm vi server | đọc được (`scope=server`, `mutable=false`); đặt cờ `409` `User is not scoped to this project`; user của project **khác** vẫn `403` |
 
 Các route `/admin/projects/*` không có đường nào xuyên project (super-admin chỉ có ở `POST /admin/super/projects`). Client (ClientApplication) gọi được nếu membership của nó được nâng `admin=true` (ví dụ qua `POST .../members/{membershipId}`), xác thực bằng Bearer `client_credentials`.
 
@@ -826,6 +827,175 @@ Content-Type: application/fhir+json; charset=utf-8
 ```
 
 **Lưu ý tích hợp:** có thể không gửi body. Route không chặn gỡ yếu tố cuối khi project bắt buộc MFA (đường khôi phục). Phiên đang đăng nhập không bị thu hồi.
+
+---
+
+<a id="get-admin-projects-projectid-members-membershipid-mfa"></a>
+## `GET /admin/projects/{projectId}/members/{membershipId}/mfa`
+
+Đọc trạng thái MFA của user thuộc membership: cờ `User.mfaRequired` (**chỉ cờ của user**, không gộp với setting `mfaRequired` của project), phạm vi của user, các yếu tố đã đăng ký. [Tham chiếu trường](../reference/admin.md#get-admin-projects-projectid-members-membershipid-mfa)
+
+**Cờ bật:** `AUTH_ADMIN_ENABLED`. Không cần cấu hình MFA (chỉ đọc). Chỉ `bearer`, **không** có hạn mức bước đăng nhập `login:admin`.
+
+**Thứ tự kiểm tra:** Bearer (401) → admin và `projectId` (403) → membership thuộc project (403 chung) → user của membership: không có/không đọc được (403 chung) hoặc thuộc **project khác** (403 chung) → trả trạng thái. User **không thuộc project nào** (phạm vi server) **không** bị 403 mà trả `scope=server`, `mutable=false`.
+
+| # | Trường hợp | Điều kiện | HTTP | Header phản hồi riêng | Body | Tác dụng phụ |
+|---|---|---|---|---|---|---|
+| C1 | Thành công, user của project | `User.project` = project của người gọi | 200 | `Cache-Control: no-store` | `userId`, `mfaRequired`, `scope=project`, `mutable=true`, `enrolled`, `enrolledMethods` (mảng, rỗng nếu chưa đăng ký) | không |
+| C2 | Thành công, user phạm vi server | `User.project` rỗng | 200 | `Cache-Control: no-store` | như C1 nhưng `scope=server`, `mutable=false` | không |
+| C3 | Chưa xác thực | | 401 | `WWW-Authenticate` | `Unauthorized` | không |
+| C4 | Không phải admin / project khác / membership không có hoặc của project khác / user của project khác | | 403 | - | `Forbidden` | không |
+
+**Ví dụ**
+
+```http
+GET /admin/projects/0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a44/members/0192f3c0-2222-7000-8000-0000000000aa/mfa HTTP/1.1
+Authorization: Bearer eyJhbGciOi...
+```
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=UTF-8
+Cache-Control: no-store
+
+{ "userId": "0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a40", "mfaRequired": false, "scope": "project", "mutable": true, "enrolled": true, "enrolledMethods": ["totp"] }
+```
+
+**Lưu ý tích hợp:** `userId` cho phép gom nhiều membership của cùng một user (cờ là theo User, không theo membership). `mfaRequired=false` chưa chắc user không bị buộc MFA: project có thể bắt buộc qua setting `mfaRequired` (`domain.IsMFARequired` = setting project HOẶC cờ user).
+
+---
+
+<a id="post-admin-projects-projectid-members-membershipid-mfa-required"></a>
+## `POST /admin/projects/{projectId}/members/{membershipId}/mfa-required`
+
+Đặt `User.mfaRequired` của một user thuộc project. Có hiệu lực ở lần đăng nhập kế tiếp (phiên đang mở không bị thu hồi). [Tham chiếu trường](../reference/admin.md#post-admin-projects-projectid-members-membershipid-mfa-required)
+
+**Cờ bật:** `AUTH_ADMIN_ENABLED`; MFA phải được cấu hình (khóa `AUTH_MFA_SECRET_KEYS` và phụ thuộc MFA). Chỉ `bearer`, **không** có hạn mức `login:admin` (portal gọi nhiều lần).
+
+**Thứ tự kiểm tra:** Bearer (401) → body parse object (400 `Content could not be parsed`) → `required` là boolean (400 `required must be a boolean`, `expression` `required`; **trước** kiểm quyền) → **MFA đã cấu hình?** (500, trước cả quyền admin) → admin và `projectId` (403) → membership thuộc project, user thuộc project (403 chung) → user phạm vi server (409) → **ghi** `User.mfaRequired` (`Users.Mutate`) → log kiểm toán → trả trạng thái mới.
+
+| # | Trường hợp | Điều kiện | HTTP | Header phản hồi riêng | Body | Tác dụng phụ |
+|---|---|---|---|---|---|---|
+| C1 | Thành công | user phạm vi project | 200 | `Cache-Control: no-store` | như `GET .../mfa` sau khi ghi (`mfaRequired` = giá trị đã đặt) | ghi `User.mfaRequired`; WARN `audit=true` (`actor`, `project_id`, `membership_id`, `user_id`, `required`) |
+| C2 | Body không đọc được | JSON hỏng, không phải object, `null` | 400 | - | `Content could not be parsed` | không |
+| C3 | `required` sai | thiếu, `null`, không phải boolean (kể cả chuỗi `"true"`) | 400 | - | `required must be a boolean`, `expression` `required` | không |
+| C4 | MFA chưa cấu hình | fail đóng | 500 | - | `Internal server error` | không |
+| C5 | Chưa xác thực | | 401 | `WWW-Authenticate` | `Unauthorized` | không |
+| C6 | Không phải admin / project khác / membership không có hoặc của project khác / user của project khác | | 403 | - | `Forbidden` | không |
+| C7 | User phạm vi server | `User.project` rỗng (đổi cờ sẽ ảnh hưởng mọi project) | 409 | - | `User is not scoped to this project` | không |
+| C8 | Ghi đồng thời | phiên bản User đổi giữa đọc và ghi | 409 | - | `Resource was modified concurrently, retry` | không |
+
+**Ví dụ**
+
+```http
+POST /admin/projects/0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a44/members/0192f3c0-2222-7000-8000-0000000000aa/mfa-required HTTP/1.1
+Authorization: Bearer eyJhbGciOi...
+Content-Type: application/json
+
+{ "required": true }
+```
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=UTF-8
+Cache-Control: no-store
+
+{ "userId": "0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a40", "mfaRequired": true, "scope": "project", "mutable": true, "enrolled": false, "enrolledMethods": [] }
+```
+
+```http
+HTTP/1.1 409 Conflict
+Content-Type: application/fhir+json; charset=utf-8
+
+{ "resourceType": "OperationOutcome", "issue": [ { "severity": "error", "code": "conflict", "details": { "text": "User is not scoped to this project" }, "diagnostics": "User is not scoped to this project" } ] }
+```
+
+**Lưu ý tích hợp:** không đổi `domain.IsMFARequired`: lúc đăng nhập user vẫn bị buộc MFA khi setting `mfaRequired` của project bật HOẶC cờ này bật; tắt cờ không miễn trừ khỏi project bắt buộc. Cờ là theo **User**, nên nhiều membership cùng user dùng chung cờ. User chưa đăng ký MFA mà bị buộc sẽ nhận `mfaEnrollRequired` ở lần đăng nhập kế.
+
+---
+
+<a id="post-admin-projects-projectid-members-mfa-query"></a>
+## `POST /admin/projects/{projectId}/members/mfa/query`
+
+Đọc trạng thái MFA của tối đa 100 membership một lần. [Tham chiếu trường](../reference/admin.md#post-admin-projects-projectid-members-mfa-query)
+
+**Cờ bật:** `AUTH_ADMIN_ENABLED`. Chỉ `bearer`, **không** có hạn mức `login:admin`.
+
+**Thứ tự kiểm tra:** Bearer (401) → body parse object (400) → `ids` là mảng UUID (400 `ids must be an array` / `ids must be UUIDs`, `expression` `ids`) → admin và `projectId` (403, cả lô) → số phần tử: 0 hoặc >100 (400, cả lô) → gộp id trùng (giữ thứ tự xuất hiện đầu) → **từng mục** qua cùng kiểm tra như `GET .../mfa`; mục lỗi chỉ đánh dấu `ok=false`, **không** hủy lô.
+
+| # | Trường hợp | Điều kiện | HTTP | Header phản hồi riêng | Body | Tác dụng phụ |
+|---|---|---|---|---|---|---|
+| C1 | Thành công | 1 đến 100 id (kể cả khi có mục lỗi) | 200 | `Cache-Control: no-store` | `results[]` theo từng id: `ok=true` kèm `userId`, `mfaRequired`, `scope`, `mutable`, `enrolled`, `enrolledMethods`; hoặc `ok=false` kèm `status` (403 cho membership ngoài project/user project khác) và `error` | không |
+| C2 | Body sai | JSON hỏng, `ids` thiếu/không phải mảng, phần tử không phải UUID | 400 | - | `Content could not be parsed` / `ids must be an array` / `ids must be UUIDs` | không |
+| C3 | Số lượng sai | mảng rỗng, hoặc hơn 100 phần tử | 400 | - | `At least one item is required` / `Too many items (maximum 100)`, `expression` `items` | không |
+| C4 | Chưa xác thực | | 401 | `WWW-Authenticate` | `Unauthorized` | không |
+| C5 | Không phải admin / project khác | | 403 | - | `Forbidden` | không |
+
+**Ví dụ**
+
+```http
+POST /admin/projects/0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a44/members/mfa/query HTTP/1.1
+Authorization: Bearer eyJhbGciOi...
+Content-Type: application/json
+
+{ "ids": ["0192f3c0-2222-7000-8000-0000000000aa", "khong-co"] }
+```
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=UTF-8
+Cache-Control: no-store
+
+{ "results": [
+  { "id": "0192f3c0-2222-7000-8000-0000000000aa", "ok": true, "userId": "0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a40", "mfaRequired": true, "scope": "project", "mutable": true, "enrolled": false },
+  { "id": "khong-co", "ok": false, "status": 403, "error": "Forbidden" }
+] }
+```
+
+**Lưu ý tích hợp:** `enrolledMethods` rỗng bị lược khỏi mục (`omitempty`), dùng `enrolled`. Trạng thái từng mục nằm trong body; HTTP 200 không có nghĩa mọi mục thành công.
+
+---
+
+<a id="post-admin-projects-projectid-members-mfa-required"></a>
+## `POST /admin/projects/{projectId}/members/mfa-required`
+
+Đặt cờ `User.mfaRequired` cho tối đa 100 membership một lần. [Tham chiếu trường](../reference/admin.md#post-admin-projects-projectid-members-mfa-required)
+
+**Cờ bật:** `AUTH_ADMIN_ENABLED`; MFA phải được cấu hình. Chỉ `bearer`, **không** có hạn mức `login:admin`.
+
+**Thứ tự kiểm tra:** Bearer (401) → body parse object (400) → `items` là mảng object có `id` UUID (400 `items must be an array` / `items must be objects with a UUID id`, `expression` `items`) → admin và `projectId` (403, cả lô) → số phần tử 0 hoặc >100 (400, cả lô) → MFA đã cấu hình (500, cả lô) → gộp id trùng (**mục sau thắng**, vị trí theo lần đầu) → **từng mục** qua cùng kiểm tra như route đơn (`required` không phải boolean là 400 của mục; membership ngoài project/user project khác 403; phạm vi server 409); mục lỗi **không** hủy lô → log kiểm toán tóm tắt.
+
+| # | Trường hợp | Điều kiện | HTTP | Header phản hồi riêng | Body | Tác dụng phụ |
+|---|---|---|---|---|---|---|
+| C1 | Thành công | 1 đến 100 mục (kể cả khi có mục lỗi) | 200 | `Cache-Control: no-store` | `results[]` theo từng id: `ok=true` kèm trạng thái mới; hoặc `ok=false` kèm `status` (400/403/409) và `error` | ghi `User.mfaRequired` cho mục thành công; mỗi mục WARN `audit=true`, thêm một dòng tóm tắt (`items`, `ok`, `failed`) |
+| C2 | Body sai | JSON hỏng, `items` thiếu/không phải mảng, phần tử không phải object hoặc thiếu `id` | 400 | - | `Content could not be parsed` / `items must be an array` / `items must be objects with a UUID id` | không |
+| C3 | Số lượng sai | rỗng hoặc hơn 100 | 400 | - | `At least one item is required` / `Too many items (maximum 100)`, `expression` `items` | không |
+| C4 | MFA chưa cấu hình | fail đóng | 500 | - | `Internal server error` | không |
+| C5 | Chưa xác thực | | 401 | `WWW-Authenticate` | `Unauthorized` | không |
+| C6 | Không phải admin / project khác | | 403 | - | `Forbidden` | không |
+
+**Ví dụ**
+
+```http
+POST /admin/projects/0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a44/members/mfa-required HTTP/1.1
+Authorization: Bearer eyJhbGciOi...
+Content-Type: application/json
+
+{ "items": [ { "id": "0192f3c0-2222-7000-8000-0000000000aa", "required": true }, { "id": "0192f3c0-2222-7000-8000-0000000000bb", "required": true } ] }
+```
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=UTF-8
+Cache-Control: no-store
+
+{ "results": [
+  { "id": "0192f3c0-2222-7000-8000-0000000000aa", "ok": true, "userId": "0192f3a4-7b1c-7d2e-9a10-3c5e8f1b2a40", "mfaRequired": true, "scope": "project", "mutable": true, "enrolled": false },
+  { "id": "0192f3c0-2222-7000-8000-0000000000bb", "ok": false, "status": 409, "error": "User is not scoped to this project" }
+] }
+```
+
+**Lưu ý tích hợp:** mục lỗi không được ghi và không ảnh hưởng mục khác; thử lại chỉ cần gửi các mục `ok=false` có thể sửa. Hai membership của cùng một user ghi cùng một cờ (mục sau ghi đè mục trước).
 
 ---
 
